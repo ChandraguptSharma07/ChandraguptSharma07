@@ -1,0 +1,25 @@
+name: Refresh profile world
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: profile-world
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/world.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Save refreshed world
+        run: |
+          git add README.md index.html assets/world
+          if ! git diff --cached --quiet; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'Refresh profile world'
+            git push
+          fi
