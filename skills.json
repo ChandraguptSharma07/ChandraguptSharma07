@@ -1,0 +1,22 @@
+{
+  "Focus areas": [
+    "Machine Learning",
+    "Computer Vision",
+    "Signal Processing",
+    "Medical Imaging",
+    "Cheminformatics"
+  ],
+  "Languages": [
+    "Python",
+    "C++",
+    "Java",
+    "TypeScript"
+  ],
+  "Tools & libraries": [
+    "PyTorch",
+    "OpenCV",
+    "SciPy",
+    "scikit-learn",
+    "RDKit"
+  ]
+}
