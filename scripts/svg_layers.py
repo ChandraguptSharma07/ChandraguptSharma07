@@ -44,16 +44,16 @@ def evaluate(html):
         return json.loads(result.stdout.split("<body>", 1)[1].split("</body>", 1)[0])
 
 
-def paint(layers, *, definitions="", bounds=None):
+def paint(layers, *, definitions="", bounds=None, quality=1):
     """Prepaint dense, static geometry at 2x. Keep animation in the parent SVG."""
     if not layers:
         return []
     # Measure one layer at a time so repeated local IDs never collide. The
     # generated images are self-contained and require no script in the README.
-    payload = json.dumps([layers, definitions, bounds]).replace("<", "\\u003c")
+    payload = json.dumps([layers, definitions, bounds, quality]).replace("<", "\\u003c")
     result = evaluate(
         '<body><svg xmlns="http://www.w3.org/2000/svg"></svg><script>'
-        f"const [layers, definitions, bounds] = {payload};"
+        f"const [layers, definitions, bounds, quality] = {payload};"
         """
 const svg = document.querySelector('svg');
 const images = layers.map(layer => {
@@ -86,7 +86,7 @@ window.onload = () => {
         canvas.width = 2*w;
         canvas.height = 2*h;
         canvas.getContext('2d').drawImage(image,0,0);
-        return [x,y,w,h,canvas.toDataURL('image/webp', 1)];
+        return [x,y,w,h,canvas.toDataURL('image/webp', quality)];
     }));
 };
 </script>"""
@@ -115,9 +115,9 @@ class Stack:
         self.parts.clear()
         self.motion.append(markup)
 
-    def render(self, *, definitions="", bounds=None):
+    def render(self, *, definitions="", bounds=None, quality=1):
         stills = self.stills + ["".join(self.parts)]
-        images = paint(stills, definitions=definitions, bounds=bounds)
+        images = paint(stills, definitions=definitions, bounds=bounds, quality=quality)
         return images[0] + "".join(
             motion + layer for motion, layer in zip(self.motion, images[1:])
         )

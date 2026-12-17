@@ -17,6 +17,17 @@ def generate_page():
         .read_text()
         .replace('"assets/world/', '"../../assets/world/')
     )
+    # Only this comparison needs a swappable header above individual days.
+    prototype = (HERE.parent / "hover-cave" / "README.md").read_text()
+    calendar = next(line for line in prototype.splitlines() if "<sub><sup>" in line)
+    calendar = calendar.replace('"slices/', '"../hover-cave/slices/')
+    for layout in ("desktop", "mobile"):
+        name = f"{layout}-band-0.svg"
+        calendar = calendar.replace(
+            f"../hover-cave/slices/{name}", f"../../assets/world/calendar/{name}"
+        )
+    link = next(line for line in readme.splitlines() if '<picture id="mine">' in line)
+    readme = readme.replace(link, calendar)
     page = """<!doctype html>
 <html lang="en">
 <meta charset="utf-8">

@@ -1,4 +1,4 @@
-"""Build the isolated tile-hover prototype from a refreshed profile's existing SVGs."""
+"""Rebuild the archived hover prototype using its original per-day SVGs."""
 
 import json
 import os
@@ -13,7 +13,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-ASSETS = ROOT / "assets/world"
+# Live cave images now contain a prepainted grid without individual day nodes.
+ASSETS = HERE / "source"
 NS = "http://www.w3.org/2000/svg"
 ET.register_namespace("", NS)
 
@@ -240,10 +241,8 @@ def main():
         .read_text()
         .replace('="assets/world/', '="../../assets/world/')
     )
-    start = readme.index("<div><sub><sup><div>")
-    closing = "</div></sup></sub></div>"
-    end = readme.index(closing, start) + len(closing)
-    readme = readme[:start] + mosaic + readme[end:]
+    link = next(line for line in readme.splitlines() if '<picture id="mine">' in line)
+    readme = readme.replace(link, mosaic)
     (HERE / "README.md").write_text(readme)
     # Same native markup locally. Match GitHub Markdown's sub line-height and inline images.
     page = (

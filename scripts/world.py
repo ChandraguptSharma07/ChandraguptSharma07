@@ -492,11 +492,6 @@ def activity_level(count):
 
 
 MINE_MOTION = """<style>
-.day-tip{visibility:hidden;pointer-events:none}
-.day-hit:hover .day-tip,.day-hit:focus .day-tip{visibility:visible}
-.day-hit:focus{outline:none}
-.day-hit:hover .hit-area,.day-hit:focus .hit-area{stroke:#f0f3e7;stroke-width:1}
-.day-hits:has(.day-hit:hover) .day-hit:focus:not(:hover) .day-tip{visibility:hidden}
 .molten-streaks{animation:wallFlow 1.45s linear infinite}
 @keyframes wallFlow{to{transform:translateY(12px)}}
 .pool-ripples{animation:poolLight 2.7s ease-in-out infinite alternate}
@@ -511,10 +506,8 @@ MINE_MOTION = """<style>
 35%{transform:translate(17px,-1.3px)}40%{transform:translate(19px,0)}45%{transform:translate(17px,1.3px)}
 50%{transform:translate(12px,1.8px)}80%{transform:translate(-12px,1.8px)}
 85%{transform:translate(-17px,1.3px)}90%{transform:translate(-19px,0)}95%{transform:translate(-17px,-1.3px)}}
-.axolotl-view{animation:swimHeading var(--lap) var(--turn-steps) var(--phase) infinite}
-@keyframes swimHeading{0%,30%{transform:translateX(0)}50%,80%{transform:translateX(var(--half-turn))}100%{transform:translateX(var(--full-turn))}}
-.axolotl-tail{animation:tailFlick var(--flick) ease-in-out var(--phase) infinite alternate}
-@keyframes tailFlick{from{transform:rotate(-12deg)}to{transform:rotate(13deg)}}
+.axolotl-view{animation:swimHeading var(--lap) steps(var(--frames)) var(--phase) infinite}
+@keyframes swimHeading{from{transform:translateX(0)}to{transform:translateX(var(--distance))}}
 .bat-flight{animation:batFlight var(--flight) linear var(--phase) infinite}
 @keyframes batFlight{0%,100%{transform:translate(-22px,3px) rotate(-16deg) scale(.86)}
 19%{transform:translate(0,-8px) rotate(-7deg) scale(.91)}34%{transform:translate(22px,-10px) rotate(12deg)}
@@ -794,10 +787,8 @@ def rock_ceiling(width):
             tip + path(f"M-2 1h3v3H0v{length - 5}l-2-4z", "#a0866c"),
             f"translate({x} {y})",
         )
-    # The inscription projects out of the ceiling. Paint the two stone layers
-    # together and attach vines to the lower edge of the nearer one.
-    ledge = carving_ledge(width, heights)
-    return "".join(svg_layers.paint([art, ledge])), heights
+    # The inscription projects out of the ceiling, with vines attached to its rim.
+    return art + carving_ledge(width, heights), heights
 
 
 def carving_ledge(width, heights):
@@ -827,8 +818,7 @@ def carving_ledge(width, heights):
             bevels.append(
                 path(f"M{x} {foot}l4 3v{heights[col - 1] - foot}l-4 -3z", "#434747")
             )
-    art = roof_textures()
-    art += f'<defs><clipPath id="carving"><path d="{"".join(edge)}"/></clipPath></defs>'
+    art = f'<defs><clipPath id="carving"><path d="{"".join(edge)}"/></clipPath></defs>'
     art += f'<g clip-path="url(#carving)" shape-rendering="crispEdges">{"".join(tiles)}</g>'
     art += "".join(bevels)
     for dx, dy in ((0, 2), (0, 3), (1, 2), (2, 1)):
@@ -996,11 +986,11 @@ def cave_bats(left):
     return art
 
 
-AXOLOTL_VIEWS = 32
+AXOLOTL_FRAMES = 80
 POSE_WIDTH = 32
 
 
-def axolotl_pose(angle):
+def axolotl_pose(angle, flick):
     """Project a block model from above, sorting its parts from back to front."""
     sin_a, cos_a = math.sin(angle), math.cos(angle)
     sin_p, cos_p = math.sin(PITCH), math.cos(PITCH)
@@ -1031,7 +1021,7 @@ def axolotl_pose(angle):
         faces += panel(top, cap)
         if tail:
             px, py = point(-4, 0, 1)
-            faces = f'<g class="axolotl-tail" style="transform-origin:{px:.2f}px {py:.2f}px">{faces}</g>'
+            faces = group(faces, f"rotate({flick:.2f} {px:.2f} {py:.2f})")
         depth = ((x + length / 2) * sin_a + (z + width / 2) * cos_a) * cos_p + (
             h + height / 2
         ) * sin_p
@@ -1068,17 +1058,26 @@ def axolotl_pose(angle):
     return "".join(shape for _, shape in sorted(parts, key=lambda part: part[0]))
 
 
-def axolotl_views():
-    # One reusable strip supplies all three palettes. The last frame closes the turn.
-    poses = [
-        group(
-            axolotl_pose(math.tau * i / AXOLOTL_VIEWS), f"translate({i * POSE_WIDTH} 0)"
-        )
-        for i in range(AXOLOTL_VIEWS)
-    ]
-    poses.append(f'<use href="#axolotl-first" x="{AXOLOTL_VIEWS * POSE_WIDTH}"/>')
-    poses[0] = f'<g id="axolotl-first">{poses[0]}</g>'
-    return '<g id="axolotl-views">' + "".join(poses) + "</g>"
+@lru_cache(maxsize=1)
+def axolotl_strips():
+    # Bake each lap once instead of animating every tail in every hidden
+    # pose. Each turn takes 20% of a lap, passing through 16 projected views.
+    strips = []
+    for skin, gills, highlight, cycles in [
+        ("#f0c470", "#ce8e51", "#ffe3a1", 6),
+        ("#e0a6aa", "#c87390", "#f4c1b2", 7),
+        ("#b6d9d5", "#72a6ba", "#e4eece", 7),
+    ]:
+        palette = f"--skin:{skin};--shine:{highlight};--cheek:{tone(skin, 0.87)};--gill:{gills};--fin:{tone(gills, 0.8)}"
+        poses = []
+        for i in range(AXOLOTL_FRAMES):
+            t = i / AXOLOTL_FRAMES
+            direction = int(t >= 0.5) + max(0, (t % 0.5 - 0.3) / 0.2)
+            flick = 0.5 - 12.5 * math.cos(math.tau * t * cycles)
+            pose = axolotl_pose(math.pi * direction, flick)
+            poses.append(group(pose, f"translate({i * POSE_WIDTH} 0)"))
+        strips.append(f'<g style="{palette}">{"".join(poses)}</g>')
+    return svg_layers.paint(strips, quality=0.9)
 
 
 def limestone_shelf(x, y, scale):
@@ -1143,21 +1142,22 @@ def cave_spring(width, height):
         else:
             art += plants
 
-    # Offset the turns and tail flicks so each swimmer patrols its own stretch.
+    # Each strip advances on the same clock as its swimmer's path.
     swimmers = [
-        (0.17, 3, 0.81, 8.6, 0.68, 2.5, "#f0c470", "#ce8e51", "#ffe3a1"),
-        (0.38, 1, 1.0, 11, 0.8, 0, "#e0a6aa", "#c87390", "#f4c1b2"),
-        (0.60, 2, 0.87, 13.1, 0.93, 8.2, "#b6d9d5", "#72a6ba", "#e4eece"),
+        (0.17, 3, 0.81, 8.6, 2.5),
+        (0.38, 1, 1.0, 11, 0),
+        (0.60, 2, 0.87, 13.1, 8.2),
     ]
-    for x, depth, size, lap, flick, phase, skin, gills, highlight in swimmers:
+    for (x, depth, size, lap, phase), strip in zip(swimmers, axolotl_strips()):
         shadow = (
             '<ellipse cx="1" cy="2.8" rx="7" ry="1.4" fill="#214d54" opacity=".58"/>'
         )
-        animal = '<svg x="-16" y="-11" width="32" height="22" viewBox="-16 -11 32 22" overflow="hidden"><g class="axolotl-view"><use href="#axolotl-views"/></g></svg>'
-        palette = f"--skin:{skin};--shine:{highlight};--cheek:{tone(skin, 0.87)};--gill:{gills};--fin:{tone(gills, 0.8)}"
-        timing = f"--turn-steps:steps({AXOLOTL_VIEWS // 2},end);--half-turn:-{POSE_WIDTH * AXOLOTL_VIEWS // 2}px;--full-turn:-{POSE_WIDTH * AXOLOTL_VIEWS}px"
+        animal = f'<svg x="-16" y="-11" width="32" height="22" viewBox="-16 -11 32 22" overflow="hidden"><g class="axolotl-view">{strip}</g></svg>'
+        timing = (
+            f"--frames:{AXOLOTL_FRAMES};--distance:-{POSE_WIDTH * AXOLOTL_FRAMES}px"
+        )
         swimmer = group(shadow + animal, motion="axolotl-swim")
-        art += f'<g transform="translate({width * x:.1f} {y + depth}) scale({size})" style="{palette};{timing};--lap:{lap}s;--flick:{flick}s;--phase:-{phase}s">{swimmer}</g>'
+        art += f'<g transform="translate({width * x:.1f} {y + depth}) scale({size})" style="{timing};--lap:{lap}s;--phase:-{phase}s">{swimmer}</g>'
     return art + near_bank
 
 
@@ -1196,13 +1196,17 @@ def cavern_scenery(width, height, left, total):
         'class="pool-ripples"',
     )
     body += f'<ellipse cx="{left * 0.49:.1f}" cy="179" rx="{left * 0.57:.1f}" ry="26" fill="url(#ember-light)"/>'
-    body += group(basin, f"scale({left / 145:.4f} 1)")
-    body += lava_vent(round(left * 0.27), 98, 173, 6, 0.15)
-    body += lava_vent(round(left * 0.57), 132, 173, 4, 0.86)
+    layers = svg_layers.Stack()
+    layers.append(body)
+    layers.animate(
+        group(basin, f"scale({left / 145:.4f} 1)")
+        + lava_vent(round(left * 0.27), 98, 173, 6, 0.15)
+        + lava_vent(round(left * 0.57), 132, 173, 4, 0.86)
+    )
 
     # A nearer, uneven shelf cuts across the lake, below the miner's footing.
     shore = "M0 189h5v4h8v3h10v5h16v4h17v6h24v4"
-    body += path(shore + f"H{width}V{height}H0z", "#29353e")
+    body = path(shore + f"H{width}V{height}H0z", "#29353e")
     lip = "M0 189h5v4h8v3h10v5h16v4h17v6h24v4"
     body += path(lip + "h32l-13 5H74v-3H52v-5H32v-5H17v-4H8v-3H0z", "#505e60")
     body += path(
@@ -1216,12 +1220,14 @@ def cavern_scenery(width, height, left, total):
         body += rect(x, y, rng.randrange(3, 10), 2, rng.choice(["#33404a", "#232f39"]))
 
     ceiling, rim_heights = rock_ceiling(width)
-    body += ceiling
-    body += cave_bats(left)
-    body += cave_canopy(width, left, rim_heights)
-    body += cave_spring(width, height)
-    body += carved_heading(width, total)
-    return body
+    layers.append(body + ceiling)
+    layers.animate(
+        cave_bats(left)
+        + cave_canopy(width, left, rim_heights)
+        + cave_spring(width, height)
+    )
+    layers.append(carved_heading(width, total))
+    return layers
 
 
 # Steve's neutral silhouette is 32 drawing units from crown to sole.
@@ -1716,46 +1722,6 @@ def mined_stone(tile_id, col, weekday):
     )
 
 
-def daily_description(day):
-    count = day["contributionCount"]
-    d = date.fromisoformat(day["date"])
-    unit = "contribution" if count == 1 else "contributions"
-    return f"{count:,} {unit} on {calendar.month_name[d.month]} {d.day}, {d.year}"
-
-
-def day_hit(day, x, y, step, width):
-    # The hit area stays on the calendar even while Steve temporarily removes a stone.
-    caption = daily_description(day)
-    tip_width = 234
-    left = min(max(4, x + step / 2 - tip_width / 2), width - tip_width - 4)
-    target = rect(
-        round(x, 2),
-        round(y, 2),
-        round(step - 1, 2),
-        round(STONE_HEIGHT, 2),
-        "transparent",
-        'rx="1.5" class="hit-area"',
-    )
-    tip = rect(
-        round(left, 1),
-        round(y - 25, 1),
-        tip_width,
-        21,
-        "#171d23",
-        'rx="4" stroke="#778181" stroke-width=".6"',
-    )
-    tip += label(
-        round(left + tip_width / 2, 1),
-        round(y - 10, 1),
-        caption,
-        11.5,
-        "#f1f3ec",
-        "middle",
-        600,
-    )
-    return f'<g class="day-hit" tabindex="0" aria-label="{caption}">{target}<g class="day-tip" aria-hidden="true">{tip}</g></g>'
-
-
 def cave(cal, mobile=False):
     weeks = cal["weeks"]
     width = 440 if mobile else 860
@@ -1784,18 +1750,13 @@ def cave(cal, mobile=False):
         '<stop offset="1" stop-color="#ffbe4a" stop-opacity="0"/></radialGradient>'
         '<linearGradient id="spring-water" x2="0" y2="1"><stop stop-color="#294e53"/>'
         '<stop offset=".6" stop-color="#386d70"/><stop offset="1" stop-color="#52867c"/></linearGradient>'
-        + axolotl_views()
-        + ore_tiles(range(len(ORE_TIERS)))
-        + "</defs>"
     )
-    body = (
-        defs
-        + MINE_MOTION
-        + cavern_scenery(width, height, left, cal["totalContributions"])
-    )
-    if target_rows:
-        body += mining_animation(target_rows, step)
-    hits = []
+    # Bake the wall and untouched ores once. Keep the stones being mined on
+    # the same animation clock as the miner, the chest and the drops.
+    layers = cavern_scenery(width, height, left, cal["totalContributions"])
+    body = ""
+    moving = []
+    mined_levels = set()
     drops = []
     for r in range(rows):
         y0 = 109 + r * 128
@@ -1815,24 +1776,25 @@ def cave(cal, mobile=False):
             for day in week["contributionDays"]:
                 y = y0 + day["weekday"] * ROW_PITCH
                 level = activity_level(day["contributionCount"])
-                hits.append(day_hit(day, x, y, step, width))
                 # Keep each day's texture stable across desktop, mobile and calendar refreshes.
                 day_number = date.fromisoformat(day["date"]).toordinal()
                 variant = random.Random(day_number).randrange(3)
                 tile_id = f"cobble-{level}" + (f"-v{variant}" if variant else "")
-                tile = f'<use href="#{tile_id}"/>'
+                transform = (
+                    f"translate({x:.2f} {y:.1f}) scale({(step - 1) / 12:.4f} 1.13)"
+                )
                 if (
                     r == 0
                     and col < len(target_rows)
                     and day["weekday"] in target_rows[col]
                 ):
-                    tile = mined_stone(tile_id, col, day["weekday"])
+                    mined_levels.add(level)
+                    moving.append(
+                        group(mined_stone(tile_id, col, day["weekday"]), transform)
+                    )
                     drops.append(loot_cube(level, f"d{col}-{day['weekday']}"))
-                body += (
-                    f'<g data-date="{day["date"]}" data-count="{day["contributionCount"]}" '
-                    f'transform="translate({x:.2f} {y:.1f}) scale({(step - 1) / 12:.4f} 1.13)">'
-                    f"{tile}</g>"
-                )
+                else:
+                    body += f'<use href="#{tile_id}" transform="{transform}"/>'
     # The shelf projects out from the dated wall, with a shadow below its front lip.
     for r in range(rows):
         ledge_x = start_x + CHEST_X - CHEST_WIDTH / 2 - 4 if r == 0 else start_x - 14
@@ -1857,23 +1819,32 @@ def cave(cal, mobile=False):
                 'stroke="#465756" stroke-width=".7"',
             )
 
-    steve = group(mine_worker(), f"scale({STEVE_SCALE:.6f})")
-    mining = group(chest(), f"translate({CHEST_X} 0)")
-    mining += group(steve, motion="travel") + "".join(drops)
-    body += group(mining, f"translate({start_x:.2f} {ground:.2f})")
+    body += label(18, height - 10, "Daily counts ↗", 10, "#d4d2bf")
     body += label(width - 179, height - 10, "Less", 10, "#d4d2bf")
     for i in range(len(ORE_TIERS)):
         body += (
             f'<use href="#cobble-{i}" x="{width - 148 + i * 17}" y="{height - 21}"/>'
         )
     body += label(width - 58, height - 10, "More", 10, "#d4d2bf")
-    body += group("".join(hits), motion="day-hits")
+    layers.append(body)
+    scene = layers.render(
+        definitions=defs + ore_tiles(range(len(ORE_TIERS))) + "</defs>",
+        bounds=(0, 0, width, height),
+        quality=0.9,
+    )
+    live_defs = defs + ore_tiles(sorted(mined_levels)) + "</defs>"
+    if target_rows:
+        steve = group(mine_worker(), f"scale({STEVE_SCALE:.6f})")
+        mining = group(chest(), f"translate({CHEST_X} 0)")
+        mining += group(steve, motion="travel") + "".join(drops)
+        scene += mining_animation(target_rows, step) + "".join(moving)
+        scene += group(mining, f"translate({start_x:.2f} {ground:.2f})")
     return svg(
         width,
         height,
-        "Yearly contributions. Stone: 0. Coal: 1–3. Iron: 4–9. Gold: 10–24. Diamond: 25 or more.",
-        body,
-    ).replace('role="img"', 'role="group"', 1)
+        f"{cal['totalContributions']:,} contributions in the last year. Stone: 0. Coal: 1–3. Iron: 4–9. Gold: 10–24. Diamond: 25 or more.",
+        live_defs + MINE_MOTION + scene,
+    )
 
 
 def read_skills():
@@ -4509,9 +4480,6 @@ def main():
     slots = organization_slots(previous, counts)
     files = {"slots.json": json.dumps(slots, indent=2) + "\n"}
     cal = profile["contributionsCollection"]["contributionCalendar"]
-    files["day-gap.svg"] = (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 13 13"/>\n'
-    )
     content = []
     links = []
     # Adjacent links keep the landscape continuous. A preformatted block
@@ -4529,14 +4497,9 @@ def main():
         content.append("<div>" + "".join(links) + "</div>")
     files["mine.svg"] = cave(cal)
     files["mine-mobile.svg"] = cave(cal, True)
-    content.extend(
-        [
-            "",
-            cave_calendar.render(
-                files["mine.svg"], files["mine-mobile.svg"], ASSETS / "calendar", LOGIN
-            ),
-        ]
-    )
+    files["contributions.svg"] = cave_calendar.daily_counts(cal, activity_level)
+    calendar_link = cave_calendar.picture(LOGIN, cal["totalContributions"])
+    content.extend(["", calendar_link])
     if sections:
         content.extend(["", skills_picture(sections, files)])
     content.extend(["", end_picture(slots, counts, files)])
@@ -4561,7 +4524,10 @@ def main():
     Path("index.html").write_text(
         '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         "<title>ChandraguptSharma07 · Profile preview</title><style>body{background:#0d1117;color:#e6edf3;font:16px/1.5 system-ui;margin:24px auto;padding:0 16px;max-width:850px}img{max-width:100%;height:auto}main>picture{display:block;margin:12px 0}main>picture>img{display:block;width:100%}sub,sup{font-size:75%;line-height:0}a{color:#4493f8}</style><main>"
-        + readme
+        + readme.replace(
+            calendar_link,
+            cave_calendar.picture(LOGIN, cal["totalContributions"], local=True),
+        )
         + "</main></html>\n"
     )
 
